@@ -1,0 +1,1704 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>İnteraktif Şömine ve Ateş Kontrolü</title>
+  <style>
+    :root {
+      --bg: #070302;
+      --ui-bg: rgba(18, 9, 5, 0.48);
+      --ui-border: rgba(255, 168, 86, 0.22);
+      --ui-border-hover: rgba(255, 198, 128, 0.48);
+      --ui-text: rgba(255, 232, 204, 0.92);
+      --ui-muted: rgba(255, 200, 148, 0.68);
+      --accent: #ff8c24;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--ui-text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    #hearth-canvas {
+      display: block;
+      width: 100vw;
+      height: 100dvh;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    /* Minimal HUD overlay */
+    .hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding:
+        max(16px, env(safe-area-inset-top))
+        max(16px, env(safe-area-inset-right))
+        max(14px, env(safe-area-inset-bottom))
+        max(16px, env(safe-area-inset-left));
+      z-index: 10;
+    }
+
+    .hud-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85);
+    }
+
+    .brand h1 {
+      font-size: clamp(1rem, 2.5vw, 1.25rem);
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: rgba(255, 224, 182, 0.92);
+    }
+
+    .brand span {
+      font-size: 0.72rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ui-muted);
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--ui-border);
+      background: var(--ui-bg);
+      color: var(--ui-text);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-radius: 999px;
+      height: 38px;
+      padding: 0 14px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.82rem;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      transition: background 180ms ease, border-color 180ms ease, transform 120ms ease, color 180ms ease;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+    }
+
+    .btn:hover {
+      background: rgba(42, 18, 8, 0.68);
+      border-color: var(--ui-border-hover);
+    }
+
+    .btn:active {
+      transform: scale(0.95);
+    }
+
+    .btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .btn[aria-pressed="true"] {
+      border-color: rgba(255, 160, 64, 0.58);
+      color: #ffd599;
+      box-shadow: 0 0 18px rgba(255, 120, 24, 0.24), 0 4px 18px rgba(0, 0, 0, 0.4);
+    }
+
+    .btn svg {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+    }
+
+    .hud-bottom {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .hint-pill {
+      display: inline-flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(14, 7, 4, 0.46);
+      border: 1px solid rgba(255, 175, 95, 0.14);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      font-size: 0.76rem;
+      color: rgba(255, 214, 166, 0.76);
+      letter-spacing: 0.015em;
+      transition: opacity 700ms ease, transform 700ms ease;
+    }
+
+    .hint-pill.faded {
+      opacity: 0.32;
+    }
+
+    .hint-sep {
+      opacity: 0.4;
+    }
+
+    .vortex-badge {
+      position: fixed;
+      top: max(68px, calc(env(safe-area-inset-top) + 52px));
+      left: 50%;
+      transform: translateX(-50%) translateY(-8px) scale(0.96);
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(255, 102, 20, 0.18);
+      border: 1px solid rgba(255, 184, 92, 0.45);
+      color: #ffe2ad;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 280ms ease, transform 280ms ease;
+      text-shadow: 0 0 10px rgba(255, 140, 20, 0.65);
+      z-index: 11;
+    }
+
+    .vortex-badge.active {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0) scale(1);
+    }
+
+    @media (max-width: 520px) {
+      .btn-label {
+        display: none;
+      }
+      .btn {
+        width: 38px;
+        padding: 0;
+        justify-content: center;
+      }
+      .hint-pill {
+        font-size: 0.7rem;
+        padding: 6px 12px;
+        gap: 6px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="hearth-canvas" aria-label="İnteraktif şömine ve ateş simülasyonu"></canvas>
+
+  <div class="vortex-badge" id="vortex-badge">Alev Girdabı</div>
+
+  <div class="hud">
+    <header class="hud-top">
+      <div class="brand">
+        <h1>Şömine</h1>
+        <span>İnteraktif Ateş Fiziği</span>
+      </div>
+      <div class="controls">
+        <button id="vortex-btn" class="btn" type="button" title="Alev girdabı başlat" aria-label="Alev girdabı başlat">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3c4 0 7 2 7 4s-3 3.5-7 3.5S5 9 5 7s3-4 7-4Z" />
+            <path d="M7 11.5c1.2 1 3 1.5 5 1.5s3.8-.5 5-1.5" />
+            <path d="M8.5 15.5c1 .7 2.2 1 3.5 1s2.5-.3 3.5-1" />
+            <path d="M10.5 19.5c.4.3.9.5 1.5.5s1.1-.2 1.5-.5" />
+          </svg>
+          <span class="btn-label">Girdap</span>
+        </button>
+        <button id="sound-btn" class="btn" type="button" aria-pressed="false" title="Odun çıtırtısı sesini aç/kapat" aria-label="Odun çıtırtısı sesini aç/kapat">
+          <svg id="sound-icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+            <line x1="22" y1="9" x2="16" y2="15" />
+            <line x1="16" y1="9" x2="22" y2="15" />
+          </svg>
+          <svg id="sound-icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none">
+            <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+            <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+            <path d="M19 5a9.5 9.5 0 0 1 0 14" />
+          </svg>
+          <span class="btn-label" id="sound-label">Ses</span>
+        </button>
+      </div>
+    </header>
+
+    <footer class="hud-bottom">
+      <div class="hint-pill" id="hint-pill">
+        <span>Dokun &amp; sürükle: Ateşi parmağına çek</span>
+        <span class="hint-sep">•</span>
+        <span>Hızla yukarı savur: Dev alev girdabı</span>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // ============================================================
+      // 1. Canvas & Responsive Metrics
+      // ============================================================
+      const canvas = document.getElementById('hearth-canvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+
+      let W = 0;
+      let H = 0;
+      let DPR = 1;
+      let baseY = 0;       // Hearth floor line where logs sit
+      let centerX = 0;     // Center of the fireplace
+      let fireWidth = 0;   // Horizontal span of the burning logs
+      let scaleUnit = 1;   // Relative scale factor across devices
+
+      const backdropCanvas = document.createElement('canvas');
+      const backdropCtx = backdropCanvas.getContext('2d');
+
+      const logCanvas = document.createElement('canvas');
+      const logCtx = logCanvas.getContext('2d');
+
+      const emberMaskCanvas = document.createElement('canvas');
+      const emberMaskCtx = emberMaskCanvas.getContext('2d');
+
+      // Pre-rendered soft sprites for high-FPS zero-gradient rendering
+      const sprites = {};
+
+      function createRadialSprite(size, stops) {
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const g = c.getContext('2d');
+        const half = size * 0.5;
+        const grad = g.createRadialGradient(half, half, 0, half, half, half);
+        for (const [offset, color] of stops) grad.addColorStop(offset, color);
+        g.fillStyle = grad;
+        g.fillRect(0, 0, size, size);
+        return c;
+      }
+
+      function initSprites() {
+        // Blinding white-yellow hot core flame
+        sprites.core = createRadialSprite(96, [
+          [0.0, 'rgba(255, 252, 232, 0.95)'],
+          [0.2, 'rgba(255, 230, 145, 0.85)'],
+          [0.48, 'rgba(255, 162, 42, 0.42)'],
+          [0.78, 'rgba(210, 62, 8, 0.12)'],
+          [1.0, 'rgba(0, 0, 0, 0)']
+        ]);
+
+        // Rich golden-orange curling flame body
+        sprites.gold = createRadialSprite(96, [
+          [0.0, 'rgba(255, 218, 108, 0.82)'],
+          [0.28, 'rgba(255, 138, 22, 0.58)'],
+          [0.6, 'rgba(205, 48, 6, 0.24)'],
+          [1.0, 'rgba(0, 0, 0, 0)']
+        ]);
+
+        // Deep orange-crimson outer flame tongue
+        sprites.red = createRadialSprite(96, [
+          [0.0, 'rgba(255, 118, 24, 0.72)'],
+          [0.34, 'rgba(195, 38, 6, 0.46)'],
+          [0.68, 'rgba(105, 14, 2, 0.18)'],
+          [1.0, 'rgba(0, 0, 0, 0)']
+        ]);
+
+        // Faint dark smoke puff
+        sprites.smoke = createRadialSprite(96, [
+          [0.0, 'rgba(32, 20, 16, 0.26)'],
+          [0.45, 'rgba(24, 15, 12, 0.14)'],
+          [1.0, 'rgba(0, 0, 0, 0)']
+        ]);
+
+        // Glowing spark halo
+        sprites.spark = createRadialSprite(32, [
+          [0.0, 'rgba(255, 250, 225, 1)'],
+          [0.28, 'rgba(255, 198, 92, 0.85)'],
+          [0.65, 'rgba(255, 92, 18, 0.25)'],
+          [1.0, 'rgba(0, 0, 0, 0)']
+        ]);
+
+        // Large warm light bloom for dynamic hearth glow
+        sprites.glow = createRadialSprite(256, [
+          [0.0, 'rgba(255, 165, 62, 0.42)'],
+          [0.3, 'rgba(255, 96, 18, 0.22)'],
+          [0.65, 'rgba(130, 32, 6, 0.07)'],
+          [1.0, 'rgba(0, 0, 0, 0)']
+        ]);
+
+        // Ember crack glow dot
+        sprites.ember = createRadialSprite(64, [
+          [0.0, 'rgba(255, 212, 118, 0.9)'],
+          [0.35, 'rgba(255, 86, 14, 0.58)'],
+          [0.72, 'rgba(120, 18, 2, 0.18)'],
+          [1.0, 'rgba(0, 0, 0, 0)']
+        ]);
+      }
+
+      // Deterministic PRNG for procedural textures
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return () => {
+          a |= 0; a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      // ============================================================
+      // 2. Smooth 2D Curl-like Turbulence Field (Fast, Zero-GC)
+      // ============================================================
+      function noise2(x, y) {
+        const s1 = Math.sin(x * 1.13 + Math.cos(y * 0.97 + x * 0.37));
+        const s2 = Math.cos(y * 1.29 - Math.sin(x * 0.83 - y * 0.41));
+        const s3 = Math.sin((x + y) * 0.71 - Math.cos((x - y) * 0.67));
+        return (s1 + s2 + s3) * 0.333333;
+      }
+
+      // Divergence-free curl approximation for realistic licking flame swirls
+      function curlField(x, y, t) {
+        const eps = 0.08;
+        const n0 = noise2(x, y - t * 1.15);
+        const nx = noise2(x + eps, y - t * 1.15);
+        const ny = noise2(x, y + eps - t * 1.15);
+        return {
+          vx: (ny - n0) / eps,
+          vy: -(nx - n0) / eps
+        };
+      }
+
+      // ============================================================
+      // 3. Procedural Fireplace Backdrop & Glowing Charred Logs
+      // ============================================================
+      let emberCracks = []; // Animated glowing fissures on the logs
+      let coalBed = [];     // Resting glowing coals beneath the logs
+      let logSpecs = [];    // Spawn anchors along the burning logs
+
+      function buildBackdrop() {
+        backdropCanvas.width = W;
+        backdropCanvas.height = H;
+        const b = backdropCtx;
+        const rand = mulberry32(4217);
+
+        // Deep soot alcove background
+        const bgGrad = b.createRadialGradient(centerX, baseY - H * 0.24, fireWidth * 0.15, centerX, baseY - H * 0.18, Math.max(W, H) * 0.88);
+        bgGrad.addColorStop(0, '#2a120a');
+        bgGrad.addColorStop(0.32, '#170a06');
+        bgGrad.addColorStop(0.68, '#0c0503');
+        bgGrad.addColorStop(1, '#040201');
+        b.fillStyle = bgGrad;
+        b.fillRect(0, 0, W, H);
+
+        // Subtle stone/brick masonry on the rear fireback
+        const brickH = Math.max(24, Math.round(32 * scaleUnit));
+        const brickW = Math.round(brickH * 2.45);
+        const rows = Math.ceil((baseY + 20) / brickH);
+        const cols = Math.ceil(W / brickW) + 2;
+
+        b.save();
+        for (let r = 0; r < rows; r++) {
+          const y = r * brickH;
+          const offsetX = (r % 2) * (brickW * 0.5);
+          for (let c = -1; c < cols; c++) {
+            const x = c * brickW + offsetX;
+            const distFromCenter = Math.hypot((x + brickW * 0.5 - centerX) / (W * 0.52), (y - (baseY - H * 0.25)) / (H * 0.58));
+            const soot = Math.min(1, distFromCenter * 0.95);
+            const shade = (0.04 + rand() * 0.045) * (1 - soot * 0.65);
+
+            b.fillStyle = `rgba(${Math.round(90 * shade + 10)}, ${Math.round(52 * shade + 6)}, ${Math.round(38 * shade + 4)}, ${0.42 - soot * 0.26})`;
+            b.fillRect(x + 1.5, y + 1.5, brickW - 3, brickH - 3);
+
+            // Micro grain speckles on brick
+            b.fillStyle = `rgba(0,0,0,${0.18 + rand() * 0.14})`;
+            for (let g = 0; g < 3; g++) {
+              b.fillRect(x + rand() * brickW, y + rand() * brickH, 2 + rand() * 5, 1 + rand() * 2);
+            }
+          }
+        }
+        b.restore();
+
+        // Dark soot arch framing the upper fireplace walls
+        const archGrad = b.createRadialGradient(centerX, baseY - H * 0.16, Math.min(W, H) * 0.18, centerX, baseY - H * 0.22, Math.max(W, H) * 0.72);
+        archGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        archGrad.addColorStop(0.55, 'rgba(5, 2, 1, 0.42)');
+        archGrad.addColorStop(1, 'rgba(2, 1, 1, 0.94)');
+        b.fillStyle = archGrad;
+        b.fillRect(0, 0, W, H);
+
+        // Dark stone hearth floor & ash mound
+        const floorGrad = b.createLinearGradient(0, baseY - 22 * scaleUnit, 0, H);
+        floorGrad.addColorStop(0, '#140b08');
+        floorGrad.addColorStop(0.28, '#0c0604');
+        floorGrad.addColorStop(1, '#040201');
+        b.fillStyle = floorGrad;
+        b.fillRect(0, baseY - 12 * scaleUnit, W, H - (baseY - 12 * scaleUnit));
+
+        // Ash mound silhouette
+        const ashGrad = b.createRadialGradient(centerX, baseY + 6 * scaleUnit, 10, centerX, baseY + 18 * scaleUnit, fireWidth * 0.85);
+        ashGrad.addColorStop(0, '#3a1d11');
+        ashGrad.addColorStop(0.45, '#1d0f0a');
+        ashGrad.addColorStop(1, 'rgba(10, 5, 3, 0)');
+        b.fillStyle = ashGrad;
+        b.beginPath();
+        b.ellipse(centerX, baseY + 12 * scaleUnit, fireWidth * 0.86, 36 * scaleUnit, 0, 0, Math.PI * 2);
+        b.fill();
+      }
+
+      function drawSingleLog(g, maskG, cx, cy, length, thickness, angle, seed) {
+        const rand = mulberry32(seed);
+        g.save();
+        g.translate(cx, cy);
+        g.rotate(angle);
+
+        maskG.save();
+        maskG.translate(cx, cy);
+        maskG.rotate(angle);
+
+        const hw = length * 0.5;
+        const hh = thickness * 0.5;
+
+        // Log organic body shape
+        const traceLog = (target) => {
+          target.beginPath();
+          target.moveTo(-hw, -hh * 0.82);
+          target.bezierCurveTo(-hw * 0.3, -hh * 1.08, hw * 0.3, -hh * 0.96, hw, -hh * 0.8);
+          target.ellipse(hw, 0, hh * 0.32, hh * 0.84, 0, -Math.PI * 0.5, Math.PI * 0.5);
+          target.bezierCurveTo(hw * 0.3, hh * 1.05, -hw * 0.3, hh * 1.12, -hw, hh * 0.84);
+          target.ellipse(-hw, 0, hh * 0.3, hh * 0.84, 0, Math.PI * 0.5, Math.PI * 1.5);
+          target.closePath();
+        };
+
+        // Base charred wood shading
+        const woodGrad = g.createLinearGradient(0, -hh, 0, hh);
+        woodGrad.addColorStop(0, '#301a11');
+        woodGrad.addColorStop(0.28, '#1a0e0a');
+        woodGrad.addColorStop(0.62, '#110907');
+        woodGrad.addColorStop(1, '#080403');
+        traceLog(g);
+        g.fillStyle = woodGrad;
+        g.fill();
+
+        // Warm rim light on top edge from fire
+        g.save();
+        traceLog(g);
+        g.clip();
+
+        // Bark ridges and dark charcoal scales
+        for (let i = 0; i < 36; i++) {
+          const rx = -hw + rand() * length;
+          const ry = -hh + rand() * thickness;
+          const rw = 14 + rand() * 38;
+          const rh = 2.2 + rand() * 4.5;
+          g.fillStyle = rand() > 0.35
+            ? `rgba(8, 4, 3, ${0.42 + rand() * 0.45})`
+            : `rgba(58, 30, 18, ${0.22 + rand() * 0.25})`;
+          g.beginPath();
+          g.roundRect(rx, ry, rw, rh, 2);
+          g.fill();
+        }
+
+        // Top hot rim glow
+        const topRim = g.createLinearGradient(0, -hh, 0, hh * 0.35);
+        topRim.addColorStop(0, 'rgba(255, 136, 42, 0.36)');
+        topRim.addColorStop(0.5, 'rgba(180, 56, 12, 0.12)');
+        topRim.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        g.fillStyle = topRim;
+        g.fillRect(-hw - 8, -hh - 6, length + 16, thickness * 1.4);
+
+        // Cut end ring detail on visible right end
+        g.strokeStyle = 'rgba(255, 118, 28, 0.22)';
+        g.lineWidth = 1.2;
+        g.beginPath();
+        g.ellipse(hw, 0, hh * 0.24, hh * 0.68, 0, 0, Math.PI * 2);
+        g.stroke();
+
+        // Ember crack network carved into the charred surface (on emberMaskCanvas too)
+        const crackCount = 12 + Math.floor(rand() * 8);
+        for (let i = 0; i < crackCount; i++) {
+          const startX = -hw * 0.85 + rand() * length * 0.85;
+          const startY = -hh * 0.7 + rand() * thickness * 0.9;
+          const segs = 3 + Math.floor(rand() * 4);
+          const isHot = rand() > 0.25;
+
+          const drawCrack = (target, color, lw) => {
+            target.strokeStyle = color;
+            target.lineWidth = lw;
+            target.lineCap = 'round';
+            target.lineJoin = 'round';
+            target.beginPath();
+            let px = startX;
+            let py = startY;
+            target.moveTo(px, py);
+            for (let s = 0; s < segs; s++) {
+              px += (rand() * 0.7 + 0.3) * (14 + rand() * 18) * scaleUnit;
+              py += (rand() - 0.5) * 9 * scaleUnit;
+              target.lineTo(px, py);
+            }
+            target.stroke();
+          };
+
+          drawCrack(g, 'rgba(110, 26, 4, 0.75)', 2.4 * scaleUnit);
+          if (isHot) {
+            drawCrack(maskG, 'rgba(255, 148, 36, 0.95)', (1.4 + rand() * 1.5) * scaleUnit);
+            drawCrack(maskG, 'rgba(255, 224, 128, 0.85)', 0.7 * scaleUnit);
+          }
+
+          // Store world-space crack anchor points for pulsing embers
+          const cos = Math.cos(angle);
+          const sin = Math.sin(angle);
+          const wx = cx + startX * cos - startY * sin;
+          const wy = cy + startX * sin + startY * cos;
+          emberCracks.push({
+            x: wx,
+            y: wy,
+            r: (10 + rand() * 18) * scaleUnit,
+            phase: rand() * Math.PI * 2,
+            speed: 0.7 + rand() * 1.9,
+            heat: 0.45 + rand() * 0.55
+          });
+        }
+
+        // Scorched underside shadow
+        const botShadow = g.createLinearGradient(0, hh * 0.15, 0, hh);
+        botShadow.addColorStop(0, 'rgba(0,0,0,0)');
+        botShadow.addColorStop(1, 'rgba(0,0,0,0.68)');
+        g.fillStyle = botShadow;
+        g.fillRect(-hw - 8, 0, length + 16, hh + 6);
+
+        g.restore();
+
+        // Subtle charred outline
+        traceLog(g);
+        g.strokeStyle = 'rgba(0, 0, 0, 0.45)';
+        g.lineWidth = 1.4;
+        g.stroke();
+
+        g.restore();
+        maskG.restore();
+      }
+
+      function buildLogs() {
+        logCanvas.width = W;
+        logCanvas.height = H;
+        emberMaskCanvas.width = W;
+        emberMaskCanvas.height = H;
+
+        logCtx.clearRect(0, 0, W, H);
+        emberMaskCtx.clearRect(0, 0, W, H);
+        emberCracks = [];
+        coalBed = [];
+        logSpecs = [];
+
+        const fw = fireWidth;
+        const t = Math.max(20, Math.min(44, 34 * scaleUnit));
+
+        // 1. Rear horizontal base log (glowing ember core)
+        drawSingleLog(logCtx, emberMaskCtx, centerX, baseY - t * 0.58, fw * 0.96, t * 1.12, -0.02, 101);
+        // 2. Back-left diagonal teepee log
+        drawSingleLog(logCtx, emberMaskCtx, centerX - fw * 0.18, baseY - t * 1.18, fw * 0.68, t * 0.88, -0.34, 202);
+        // 3. Back-right diagonal teepee log
+        drawSingleLog(logCtx, emberMaskCtx, centerX + fw * 0.18, baseY - t * 1.15, fw * 0.68, t * 0.86, 0.31, 303);
+        // 4. Front-left cross log
+        drawSingleLog(logCtx, emberMaskCtx, centerX - fw * 0.12, baseY - t * 0.42, fw * 0.72, t * 0.94, 0.16, 404);
+        // 5. Front-right lower ember log
+        drawSingleLog(logCtx, emberMaskCtx, centerX + fw * 0.19, baseY - t * 0.24, fw * 0.58, t * 0.84, -0.14, 505);
+
+        // Resting glowing coals in the ash bed beneath & between logs
+        const rand = mulberry32(909);
+        for (let i = 0; i < 42; i++) {
+          const spread = (rand() - 0.5) * 2;
+          const x = centerX + spread * fw * 0.52;
+          const y = baseY + (rand() - 0.45) * 22 * scaleUnit;
+          coalBed.push({
+            x,
+            y,
+            rx: (3.5 + rand() * 8.5) * scaleUnit,
+            ry: (2 + rand() * 4.5) * scaleUnit,
+            phase: rand() * Math.PI * 2,
+            speed: 0.6 + rand() * 2.2,
+            intensity: (1 - Math.abs(spread) * 0.55) * (0.45 + rand() * 0.55)
+          });
+        }
+
+        // Flame emission anchor zones along the log crown
+        logSpecs = [
+          { x: centerX, y: baseY - t * 0.95, spread: fw * 0.28, weight: 0.42 },
+          { x: centerX - fw * 0.22, y: baseY - t * 0.78, spread: fw * 0.18, weight: 0.22 },
+          { x: centerX + fw * 0.22, y: baseY - t * 0.76, spread: fw * 0.18, weight: 0.22 },
+          { x: centerX, y: baseY - t * 1.42, spread: fw * 0.14, weight: 0.14 }
+        ];
+      }
+
+      // Draw subtle wrought-iron fireplace grate bars in front
+      function drawIronGrate(flicker) {
+        const fw = fireWidth * 1.06;
+        const left = centerX - fw * 0.5;
+        const right = centerX + fw * 0.5;
+        const barTop = baseY - 26 * scaleUnit;
+        const barBot = baseY + 18 * scaleUnit;
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(12, 6, 4, 0.9)';
+        ctx.lineWidth = Math.max(3, 5 * scaleUnit);
+        ctx.lineCap = 'round';
+
+        // Vertical curved grate ribs
+        const count = 6;
+        for (let i = 0; i < count; i++) {
+          const u = i / (count - 1);
+          const x = left + u * fw;
+          ctx.beginPath();
+          ctx.moveTo(x, barBot);
+          ctx.quadraticCurveTo(x, baseY, x + (centerX - x) * 0.06, barTop);
+          ctx.stroke();
+
+          // Warm orange rim highlight on inner side of iron bar
+          const rimAlpha = (0.14 + flicker * 0.1) * (1 - Math.abs(u - 0.5) * 1.1);
+          if (rimAlpha > 0.02) {
+            ctx.save();
+            ctx.strokeStyle = `rgba(255, 138, 42, ${rimAlpha.toFixed(3)})`;
+            ctx.lineWidth = 1.2 * scaleUnit;
+            ctx.beginPath();
+            ctx.moveTo(x + (centerX > x ? 2 : -2) * scaleUnit, barBot - 6 * scaleUnit);
+            ctx.lineTo(x + (centerX > x ? 2 : -2) * scaleUnit, barTop + 2 * scaleUnit);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        // Front cross rail
+        ctx.strokeStyle = 'rgba(14, 7, 4, 0.92)';
+        ctx.lineWidth = Math.max(3.5, 5.5 * scaleUnit);
+        ctx.beginPath();
+        ctx.moveTo(left - 10 * scaleUnit, baseY + 6 * scaleUnit);
+        ctx.quadraticCurveTo(centerX, baseY + 12 * scaleUnit, right + 10 * scaleUnit, baseY + 6 * scaleUnit);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // ============================================================
+      // 4. Interaction State (Touch Attract & Giant Fire Vortex)
+      // ============================================================
+      const pointers = new Map(); // pointerId -> { x, y, vx, vy, active, history, lastTime, heat }
+      let primaryTouch = null;
+
+      const vortex = {
+        active: false,
+        strength: 0,       // 0..1 smoothed visual & physical power
+        timer: 0,          // remaining seconds
+        duration: 5.2,
+        x: 0,
+        spinDir: 1,        // +1 or -1
+        phase: 0,
+        badgeEl: document.getElementById('vortex-badge')
+      };
+
+      const hintPill = document.getElementById('hint-pill');
+      let interactedOnce = false;
+
+      function markInteracted() {
+        if (!interactedOnce) {
+          interactedOnce = true;
+          hintPill.classList.add('faded');
+        }
+      }
+
+      function triggerVortex(originX, dir = 1) {
+        const clampedX = Math.max(W * 0.22, Math.min(W * 0.78, originX ?? centerX));
+        vortex.active = true;
+        vortex.timer = vortex.duration;
+        vortex.x = clampedX;
+        vortex.spinDir = dir >= 0 ? 1 : -1;
+        vortex.badgeEl.classList.add('active');
+        markInteracted();
+
+        // Launch a dramatic initial burst of rising golden sparks
+        for (let i = 0; i < 65; i++) {
+          spawnSpark(
+            centerX + (Math.random() - 0.5) * fireWidth * 0.75,
+            baseY - (10 + Math.random() * 55) * scaleUnit,
+            (Math.random() - 0.5) * 260 * scaleUnit,
+            -(260 + Math.random() * 440) * scaleUnit,
+            true
+          );
+        }
+
+        // Play vortex roar audio if sound enabled
+        if (soundEnabled) {
+          audioEngine.triggerWhoosh(1.0);
+        }
+      }
+
+      function getPointerPos(e) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: e.clientX - rect.left,
+          y: e.clientY - rect.top
+        };
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        canvas.setPointerCapture(e.pointerId);
+        const pos = getPointerPos(e);
+        const now = performance.now();
+        const p = {
+          id: e.pointerId,
+          x: pos.x,
+          y: pos.y,
+          vx: 0,
+          vy: 0,
+          lastTime: now,
+          heat: 0,
+          history: [{ x: pos.x, y: pos.y, t: now }],
+          vortexCooldown: 0
+        };
+        pointers.set(e.pointerId, p);
+        primaryTouch = p;
+        markInteracted();
+
+        if (soundEnabled) {
+          audioEngine.ensureRunning();
+          audioEngine.triggerWhoosh(0.32);
+        }
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        const p = pointers.get(e.pointerId);
+        if (!p) return;
+        const pos = getPointerPos(e);
+        const now = performance.now();
+        const dt = Math.max(0.008, (now - p.lastTime) * 0.001);
+
+        const instVx = (pos.x - p.x) / dt;
+        const instVy = (pos.y - p.y) / dt;
+        p.vx = p.vx * 0.45 + instVx * 0.55;
+        p.vy = p.vy * 0.45 + instVy * 0.55;
+        p.x = pos.x;
+        p.y = pos.y;
+        p.lastTime = now;
+
+        p.history.push({ x: pos.x, y: pos.y, t: now });
+        while (p.history.length > 8 && now - p.history[0].t > 160) {
+          p.history.shift();
+        }
+
+        // Detect fast upward flick / swipe to unleash giant fire vortex
+        if (p.vortexCooldown <= 0 && p.history.length >= 2) {
+          const oldest = p.history[0];
+          const span = (now - oldest.t) * 0.001;
+          if (span > 0.025) {
+            const avgVy = (pos.y - oldest.y) / span;
+            const avgVx = (pos.x - oldest.x) / span;
+            const dyUp = oldest.y - pos.y;
+            const threshold = Math.max(580, H * 0.85);
+            if ((avgVy < -threshold || p.vy < -threshold * 1.15) && dyUp > Math.max(48, H * 0.06)) {
+              triggerVortex(pos.x, avgVx >= -20 ? 1 : -1);
+              p.vortexCooldown = 0.9;
+            }
+          }
+        }
+      });
+
+      function endPointer(e) {
+        pointers.delete(e.pointerId);
+        if (primaryTouch && primaryTouch.id === e.pointerId) {
+          primaryTouch = pointers.values().next().value || null;
+        }
+      }
+
+      canvas.addEventListener('pointerup', endPointer);
+      canvas.addEventListener('pointercancel', endPointer);
+      canvas.addEventListener('lostpointercapture', endPointer);
+
+      document.getElementById('vortex-btn').addEventListener('click', () => {
+        if (soundEnabled) audioEngine.ensureRunning();
+        triggerVortex(centerX, Math.random() > 0.5 ? 1 : -1);
+      });
+
+      // ============================================================
+      // 5. Web Audio API Procedural Fireplace Soundscape
+      // ============================================================
+      let soundEnabled = false;
+      const soundBtn = document.getElementById('sound-btn');
+      const soundIconOff = document.getElementById('sound-icon-off');
+      const soundIconOn = document.getElementById('sound-icon-on');
+      const soundLabel = document.getElementById('sound-label');
+
+      const audioEngine = {
+        ctx: null,
+        master: null,
+        rumbleGain: null,
+        rumbleFilter: null,
+        roarGain: null,
+        roarFilter: null,
+        noiseBuffer: null,
+        crackleTimer: 0,
+
+        init() {
+          if (this.ctx) return;
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+
+          const ac = new AudioCtx();
+          this.ctx = ac;
+
+          this.master = ac.createGain();
+          this.master.gain.value = 0.0001;
+          this.master.connect(ac.destination);
+
+          // Generate 3-second seamless pink/brownish noise buffer
+          const len = ac.sampleRate * 3;
+          const buffer = ac.createBuffer(1, len, ac.sampleRate);
+          const data = buffer.getChannelData(0);
+          let last = 0;
+          for (let i = 0; i < len; i++) {
+            const white = Math.random() * 2 - 1;
+            last = (last + 0.045 * white) / 1.045;
+            data[i] = last * 3.4;
+          }
+          this.noiseBuffer = buffer;
+
+          // Warm low hearth draft rumble
+          const rumbleSrc = ac.createBufferSource();
+          rumbleSrc.buffer = buffer;
+          rumbleSrc.loop = true;
+
+          this.rumbleFilter = ac.createBiquadFilter();
+          this.rumbleFilter.type = 'lowpass';
+          this.rumbleFilter.frequency.value = 115;
+          this.rumbleFilter.Q.value = 0.7;
+
+          this.rumbleGain = ac.createGain();
+          this.rumbleGain.gain.value = 0.34;
+
+          rumbleSrc.connect(this.rumbleFilter);
+          this.rumbleFilter.connect(this.rumbleGain);
+          this.rumbleGain.connect(this.master);
+          rumbleSrc.start();
+
+          // Secondary roaring wind/draft for vortex & touch interaction
+          const roarSrc = ac.createBufferSource();
+          roarSrc.buffer = buffer;
+          roarSrc.loop = true;
+
+          this.roarFilter = ac.createBiquadFilter();
+          this.roarFilter.type = 'bandpass';
+          this.roarFilter.frequency.value = 260;
+          this.roarFilter.Q.value = 0.85;
+
+          this.roarGain = ac.createGain();
+          this.roarGain.gain.value = 0.04;
+
+          roarSrc.connect(this.roarFilter);
+          this.roarFilter.connect(this.roarGain);
+          this.roarGain.connect(this.master);
+          roarSrc.start();
+        },
+
+        ensureRunning() {
+          this.init();
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        },
+
+        setEnabled(on) {
+          this.ensureRunning();
+          if (!this.ctx || !this.master) return;
+          const now = this.ctx.currentTime;
+          this.master.gain.cancelScheduledValues(now);
+          this.master.gain.setTargetAtTime(on ? 0.75 : 0.0001, now, on ? 0.18 : 0.12);
+        },
+
+        playCrackle(isBigPop) {
+          if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+          const ac = this.ctx;
+          const now = ac.currentTime;
+
+          // Short filtered noise burst simulating wood fiber snapping
+          const src = ac.createBufferSource();
+          src.buffer = this.noiseBuffer;
+          const offset = Math.random() * (this.noiseBuffer.duration - 0.08);
+          const dur = isBigPop ? 0.022 + Math.random() * 0.028 : 0.006 + Math.random() * 0.014;
+
+          const filter = ac.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.value = isBigPop
+            ? 950 + Math.random() * 1400
+            : 2100 + Math.random() * 3400;
+          filter.Q.value = isBigPop ? 2.2 : 1.1;
+
+          const env = ac.createGain();
+          const peak = isBigPop ? 0.42 + Math.random() * 0.35 : 0.12 + Math.random() * 0.2;
+          env.gain.setValueAtTime(0.0001, now);
+          env.gain.linearRampToValueAtTime(peak, now + 0.0012);
+          env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+          src.connect(filter);
+          filter.connect(env);
+
+          if (ac.createStereoPanner) {
+            const pan = ac.createStereoPanner();
+            pan.pan.value = (Math.random() - 0.5) * 0.75;
+            env.connect(pan);
+            pan.connect(this.master);
+          } else {
+            env.connect(this.master);
+          }
+
+          src.start(now, offset, dur + 0.01);
+
+          // Tiny woody pitch click for big pops
+          if (isBigPop) {
+            const osc = ac.createOscillator();
+            osc.type = 'triangle';
+            const oscEnv = ac.createGain();
+            osc.frequency.setValueAtTime(240 + Math.random() * 180, now);
+            osc.frequency.exponentialRampToValueAtTime(55, now + 0.028);
+            oscEnv.gain.setValueAtTime(0.0001, now);
+            oscEnv.gain.linearRampToValueAtTime(0.18, now + 0.001);
+            oscEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+            osc.connect(oscEnv);
+            oscEnv.connect(this.master);
+            osc.start(now);
+            osc.stop(now + 0.035);
+          }
+        },
+
+        triggerWhoosh(power) {
+          if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+          const ac = this.ctx;
+          const now = ac.currentTime;
+
+          const src = ac.createBufferSource();
+          src.buffer = this.noiseBuffer;
+
+          const filter = ac.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.Q.value = 1.4;
+          filter.frequency.setValueAtTime(140, now);
+          filter.frequency.exponentialRampToValueAtTime(420 + power * 360, now + 0.22);
+          filter.frequency.exponentialRampToValueAtTime(160, now + 0.65 + power * 0.5);
+
+          const env = ac.createGain();
+          env.gain.setValueAtTime(0.0001, now);
+          env.gain.linearRampToValueAtTime(0.18 + power * 0.34, now + 0.14);
+          env.gain.exponentialRampToValueAtTime(0.0001, now + 0.72 + power * 0.55);
+
+          src.connect(filter);
+          filter.connect(env);
+          env.connect(this.master);
+          src.start(now, Math.random() * 1.5, 1.4);
+        },
+
+        update(dt, vortexStrength, touchStrength) {
+          if (!this.ctx || !soundEnabled || this.ctx.state !== 'running') return;
+          const now = this.ctx.currentTime;
+
+          // Modulate roaring draft smoothly with vortex & touch intensity
+          const targetRoarFreq = 220 + vortexStrength * 420 + touchStrength * 140 + Math.sin(now * 2.1) * 28;
+          const targetRoarGain = 0.04 + vortexStrength * 0.42 + touchStrength * 0.12;
+          const targetRumbleFreq = 105 + vortexStrength * 85 + touchStrength * 25;
+          const targetRumbleGain = 0.32 + vortexStrength * 0.26;
+
+          this.roarFilter.frequency.setTargetAtTime(targetRoarFreq, now, 0.08);
+          this.roarGain.gain.setTargetAtTime(targetRoarGain, now, 0.08);
+          this.rumbleFilter.frequency.setTargetAtTime(targetRumbleFreq, now, 0.08);
+          this.rumbleGain.gain.setTargetAtTime(targetRumbleGain, now, 0.08);
+
+          // Stochastic wood crackles (visual spark pops synced!)
+          this.crackleTimer -= dt;
+          if (this.crackleTimer <= 0) {
+            const isBig = Math.random() < (0.14 + vortexStrength * 0.12);
+            this.playCrackle(isBig);
+
+            if (isBig) {
+              // Sync a shower of popping sparks right from the glowing logs
+              const px = centerX + (Math.random() - 0.5) * fireWidth * 0.58;
+              const py = baseY - (14 + Math.random() * 24) * scaleUnit;
+              const count = 5 + Math.floor(Math.random() * 8);
+              for (let i = 0; i < count; i++) {
+                spawnSpark(
+                  px + (Math.random() - 0.5) * 14,
+                  py,
+                  (Math.random() - 0.5) * 180 * scaleUnit,
+                  -(160 + Math.random() * 290) * scaleUnit,
+                  true
+                );
+              }
+            }
+
+            // Next crackle interval
+            const baseInterval = 0.09 + Math.random() * 0.44;
+            this.crackleTimer = baseInterval / (1 + vortexStrength * 1.15);
+          }
+        }
+      };
+
+      soundBtn.addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        audioEngine.setEnabled(soundEnabled);
+        soundBtn.setAttribute('aria-pressed', String(soundEnabled));
+        soundIconOff.style.display = soundEnabled ? 'none' : 'block';
+        soundIconOn.style.display = soundEnabled ? 'block' : 'none';
+        soundLabel.textContent = soundEnabled ? 'Ses Açık' : 'Ses';
+      });
+
+      // ============================================================
+      // 6. High-Performance Particle Pools (Flames, Sparks, Smoke)
+      // ============================================================
+      const MAX_FLAMES = 520;
+      const MAX_SPARKS = 320;
+      const MAX_SMOKE = 70;
+
+      const flames = [];
+      const sparks = [];
+      const smokes = [];
+
+      function pickLogAnchor() {
+        const r = Math.random();
+        let acc = 0;
+        for (let i = 0; i < logSpecs.length; i++) {
+          acc += logSpecs[i].weight;
+          if (r <= acc) return logSpecs[i];
+        }
+        return logSpecs[0];
+      }
+
+      function spawnFlame(custom = null) {
+        if (flames.length >= MAX_FLAMES) return;
+        const anchor = pickLogAnchor();
+        const isCore = custom?.isCore ?? (Math.random() < 0.36);
+        const isWisp = custom?.isWisp ?? (!isCore && Math.random() < 0.25);
+
+        const x = custom?.x ?? (anchor.x + (Math.random() - 0.5) * anchor.spread);
+        const y = custom?.y ?? (anchor.y + (Math.random() - 0.5) * 14 * scaleUnit);
+        const distFromCenter = (x - centerX) / (fireWidth * 0.5);
+
+        const life = custom?.life ?? (isCore
+          ? 0.42 + Math.random() * 0.36
+          : isWisp
+            ? 0.72 + Math.random() * 0.55
+            : 0.56 + Math.random() * 0.48);
+
+        const baseRadius = custom?.radius ?? (isCore
+          ? (26 + Math.random() * 20) * scaleUnit
+          : isWisp
+            ? (14 + Math.random() * 14) * scaleUnit
+            : (30 + Math.random() * 26) * scaleUnit);
+
+        flames.push({
+          x,
+          y,
+          vx: custom?.vx ?? (-distFromCenter * 22 + (Math.random() - 0.5) * 28) * scaleUnit,
+          vy: custom?.vy ?? -(95 + Math.random() * 95 + (isCore ? 35 : 0)) * scaleUnit,
+          age: 0,
+          life,
+          radius: baseRadius,
+          curlOffset: Math.random() * 100,
+          heat: isCore ? 1.0 : isWisp ? 0.65 : 0.84,
+          stretch: 1.0 + Math.random() * 0.55,
+          isVortexRibbon: custom?.isVortexRibbon ?? false,
+          helixAngle: custom?.helixAngle ?? Math.random() * Math.PI * 2,
+          helixLayer: custom?.helixLayer ?? Math.random()
+        });
+      }
+
+      function spawnSpark(x, y, vx, vy, bright = false) {
+        if (sparks.length >= MAX_SPARKS) return;
+        sparks.push({
+          x,
+          y,
+          px: x,
+          py: y,
+          vx,
+          vy,
+          age: 0,
+          life: bright ? 0.9 + Math.random() * 1.35 : 1.1 + Math.random() * 1.85,
+          size: (bright ? 1.8 + Math.random() * 2.1 : 1.1 + Math.random() * 1.6) * scaleUnit,
+          twinklePhase: Math.random() * Math.PI * 2,
+          twinkleSpeed: 10 + Math.random() * 16,
+          bright,
+          helixAngle: Math.random() * Math.PI * 2
+        });
+      }
+
+      function spawnSmoke() {
+        if (smokes.length >= MAX_SMOKE) return;
+        smokes.push({
+          x: centerX + (Math.random() - 0.5) * fireWidth * 0.52,
+          y: baseY - (120 + Math.random() * 85) * scaleUnit,
+          vx: (Math.random() - 0.5) * 22 * scaleUnit,
+          vy: -(42 + Math.random() * 34) * scaleUnit,
+          age: 0,
+          life: 2.2 + Math.random() * 2.0,
+          radius: (34 + Math.random() * 32) * scaleUnit,
+          grow: 22 * scaleUnit,
+          alpha: 0.14 + Math.random() * 0.12
+        });
+      }
+
+      // ============================================================
+      // 7. Main Simulation & Rendering Loop
+      // ============================================================
+      let simTime = 0;
+      let lastFrame = performance.now();
+      let sparkAccum = 0;
+      let smokeAccum = 0;
+      let visualCrackleAccum = 0;
+      let flameAccum = 0;
+
+      function resize() {
+        DPR = Math.min(window.devicePixelRatio || 1, 2);
+        W = Math.max(1, Math.floor(window.innerWidth));
+        H = Math.max(1, Math.floor(window.innerHeight));
+
+        canvas.width = Math.floor(W * DPR);
+        canvas.height = Math.floor(H * DPR);
+        canvas.style.width = `${W}px`;
+        canvas.style.height = `${H}px`;
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+        scaleUnit = Math.max(0.72, Math.min(1.45, Math.min(W, H) / 680));
+        centerX = W * 0.5;
+        baseY = H * 0.87;
+        fireWidth = Math.min(W * 0.72, 340 * scaleUnit);
+
+        buildBackdrop();
+        buildLogs();
+      }
+
+      function update(dt) {
+        simTime += dt;
+
+        // Update pointer cooldowns & smooth fingertip heat glow
+        let touchStrength = 0;
+        for (const p of pointers.values()) {
+          if (p.vortexCooldown > 0) p.vortexCooldown -= dt;
+          p.heat = Math.min(1, p.heat + dt * 4.5);
+          touchStrength = Math.max(touchStrength, p.heat);
+        }
+
+        // Update giant fire vortex lifecycle
+        if (vortex.active) {
+          vortex.timer -= dt;
+          vortex.phase += dt * (9.5 + vortex.strength * 5.0) * vortex.spinDir;
+          if (vortex.timer <= 0) {
+            vortex.active = false;
+            vortex.badgeEl.classList.remove('active');
+          }
+        }
+        const targetVortex = vortex.active
+          ? Math.min(1, vortex.timer < 1.1 ? vortex.timer / 1.1 : 1)
+          : 0;
+        vortex.strength += (targetVortex - vortex.strength) * Math.min(1, dt * (targetVortex > vortex.strength ? 4.8 : 2.1));
+
+        // Update procedural audio engine
+        audioEngine.update(dt, vortex.strength, touchStrength);
+
+        // Visual-only occasional popping spark bursts even if muted
+        if (!soundEnabled) {
+          visualCrackleAccum -= dt;
+          if (visualCrackleAccum <= 0) {
+            const px = centerX + (Math.random() - 0.5) * fireWidth * 0.52;
+            const py = baseY - (12 + Math.random() * 22) * scaleUnit;
+            for (let i = 0; i < 6; i++) {
+              spawnSpark(
+                px + (Math.random() - 0.5) * 12,
+                py,
+                (Math.random() - 0.5) * 165 * scaleUnit,
+                -(165 + Math.random() * 260) * scaleUnit,
+                true
+              );
+            }
+            visualCrackleAccum = 1.4 + Math.random() * 2.2;
+          }
+        }
+
+        // Spawn steady flame particles (more dense during touch or vortex)
+        const flameRate = 210 + vortex.strength * 185 + touchStrength * 70;
+        flameAccum += flameRate * dt;
+        while (flameAccum >= 1) {
+          flameAccum -= 1;
+          spawnFlame();
+        }
+
+        // Spawn extra helical flame ribbons straight into the giant vortex funnel
+        if (vortex.strength > 0.08) {
+          const ribbonSpawns = Math.floor(vortex.strength * 7);
+          for (let i = 0; i < ribbonSpawns; i++) {
+            const angle = vortex.phase + Math.random() * Math.PI * 2;
+            const baseR = (16 + Math.random() * 38) * scaleUnit;
+            spawnFlame({
+              x: vortex.x + Math.cos(angle) * baseR,
+              y: baseY - (20 + Math.random() * 75) * scaleUnit,
+              vx: -Math.sin(angle) * vortex.spinDir * (200 + Math.random() * 140) * scaleUnit,
+              vy: -(240 + Math.random() * 240) * scaleUnit,
+              life: 0.95 + Math.random() * 0.72,
+              radius: (20 + Math.random() * 26) * scaleUnit,
+              isCore: Math.random() < 0.42,
+              isVortexRibbon: true,
+              helixAngle: angle,
+              helixLayer: Math.random()
+            });
+          }
+        }
+
+        // Spawn delicate rising flame wisps right around touching fingertips
+        for (const p of pointers.values()) {
+          if (p.y < baseY + 30) {
+            const pullReach = Math.max(0.25, 1 - Math.hypot(p.x - centerX, p.y - (baseY - 40 * scaleUnit)) / (H * 0.95));
+            const tipCount = 2 + Math.floor(pullReach * 3);
+            for (let i = 0; i < tipCount; i++) {
+              spawnFlame({
+                x: p.x + (Math.random() - 0.5) * 26 * scaleUnit,
+                y: p.y + (Math.random() - 0.5) * 22 * scaleUnit,
+                vx: p.vx * 0.14 + (Math.random() - 0.5) * 35 * scaleUnit,
+                vy: -(95 + Math.random() * 90) * scaleUnit,
+                life: 0.34 + Math.random() * 0.28,
+                radius: (15 + Math.random() * 17) * scaleUnit,
+                isCore: Math.random() < 0.52
+              });
+            }
+            if (Math.random() < 0.45) {
+              spawnSpark(
+                p.x + (Math.random() - 0.5) * 18 * scaleUnit,
+                p.y + (Math.random() - 0.5) * 16 * scaleUnit,
+                p.vx * 0.22 + (Math.random() - 0.5) * 85 * scaleUnit,
+                -(120 + Math.random() * 180) * scaleUnit,
+                true
+              );
+            }
+          }
+        }
+
+        // Spawn ambient rising glowing sparks
+        const sparkRate = 18 + vortex.strength * 58 + touchStrength * 14;
+        sparkAccum += sparkRate * dt;
+        while (sparkAccum >= 1) {
+          sparkAccum -= 1;
+          spawnSpark(
+            centerX + (Math.random() - 0.5) * fireWidth * 0.72,
+            baseY - (8 + Math.random() * 36) * scaleUnit,
+            (Math.random() - 0.5) * 48 * scaleUnit,
+            -(88 + Math.random() * 155) * scaleUnit,
+            Math.random() < 0.22
+          );
+        }
+
+        // Spawn soft smoke
+        smokeAccum += (9 + vortex.strength * 14) * dt;
+        while (smokeAccum >= 1) {
+          smokeAccum -= 1;
+          spawnSmoke();
+        }
+
+        // Subtle wind breeze sway
+        const breeze = Math.sin(simTime * 0.65) * 14 * scaleUnit + Math.sin(simTime * 1.9) * 7 * scaleUnit;
+
+        // ---- Update Flame Particles ----
+        for (let i = flames.length - 1; i >= 0; i--) {
+          const f = flames[i];
+          f.age += dt;
+          if (f.age >= f.life) {
+            flames.splice(i, 1);
+            continue;
+          }
+          const t = f.age / f.life;
+          const heightFrac = Math.max(0, Math.min(1, (baseY - f.y) / (H * 0.85)));
+
+          // Curl-noise organic flame licking turbulence
+          const c = curlField(f.x * 0.011 + f.curlOffset, f.y * 0.011, simTime * 1.15);
+          f.vx += (c.vx * 115 * scaleUnit + breeze) * dt;
+          f.vy += (c.vy * 45 - (175 + vortex.strength * 160)) * scaleUnit * dt;
+
+          // Natural thermal pinch (pulls outer tongues gently inward as they rise)
+          if (vortex.strength < 0.15) {
+            const pinchPull = (centerX - f.x) * (1.5 + heightFrac * 1.8) * (1 - touchStrength * 0.65);
+            f.vx += pinchPull * dt;
+          }
+
+          // Pointer Touch Attraction: bend & stretch flame tongues straight to fingertips!
+          if (pointers.size > 0) {
+            for (const p of pointers.values()) {
+              const dx = p.x - f.x;
+              const dy = p.y - f.y;
+              const dist = Math.hypot(dx, dy) + 1;
+              const attractRadius = Math.max(W, H) * 0.52;
+              if (dist < attractRadius) {
+                const influence = Math.pow(1 - dist / attractRadius, 1.35);
+                const pullStrength = (980 + Math.hypot(p.vx, p.vy) * 0.25) * influence;
+                // Slightly tighten sideways & lift smoothly toward the exact fingertip
+                f.vx += (dx / dist) * pullStrength * dt;
+                f.vy += (dy / dist) * pullStrength * dt * 1.08;
+                // Add slight organic curling dance around the fingertip
+                if (dist < 65 * scaleUnit) {
+                  f.vx += (-dy / dist) * Math.sin(simTime * 12 + f.curlOffset) * 260 * scaleUnit * dt;
+                  f.vy += (dx / dist) * Math.sin(simTime * 12 + f.curlOffset) * 160 * scaleUnit * dt;
+                }
+              }
+            }
+          }
+
+          // Giant Fire Vortex physics (tornado funnel profile + intense swirl)
+          if (vortex.strength > 0.01) {
+            const vs = vortex.strength;
+            // Funnel center sways slightly like a living fire tornado
+            const funnelCenterX = vortex.x + Math.sin(simTime * 4.2 + heightFrac * 5.2) * (18 + heightFrac * 34) * scaleUnit;
+            const dx = f.x - funnelCenterX;
+            // Trumpet radius expands gracefully as it climbs toward the ceiling
+            const targetRadius = (18 + Math.pow(heightFrac, 1.12) * 135) * scaleUnit;
+            const desiredX = funnelCenterX + Math.cos(f.helixAngle + heightFrac * 7.8 * vortex.spinDir + vortex.phase * 0.85) * targetRadius * (0.45 + f.helixLayer * 0.65);
+
+            // Strong centripetal pull into the spinning helical column wall
+            f.vx += (desiredX - f.x) * (11.5 * vs) * dt;
+            // Upward thermal roar acceleration
+            f.vy -= (540 + 480 * (1 - heightFrac)) * vs * scaleUnit * dt;
+            // Extra swirling tangential velocity
+            const absDx = Math.abs(dx) + 8;
+            if (absDx < targetRadius * 2.5) {
+              f.vx += (-dx * 0.45 + Math.cos(vortex.phase * 1.4 + heightFrac * 6) * 220 * scaleUnit) * vs * dt;
+            }
+            // Keep helix spinning
+            f.helixAngle += dt * (8.2 + (1 - heightFrac) * 4.2) * vortex.spinDir;
+          }
+
+          // Velocity damping
+          const drag = Math.pow(0.24, dt);
+          f.vx *= drag;
+          f.vy *= Math.pow(0.55, dt);
+
+          // Speed cap for clean curling shapes
+          const maxSpd = (vortex.strength > 0.2 ? 980 : 540) * scaleUnit;
+          const spd = Math.hypot(f.vx, f.vy);
+          if (spd > maxSpd) {
+            f.vx = (f.vx / spd) * maxSpd;
+            f.vy = (f.vy / spd) * maxSpd;
+          }
+
+          f.x += f.vx * dt;
+          f.y += f.vy * dt;
+
+          // Smooth tapering factor stored on life fraction
+          f._t = t;
+        }
+
+        // ---- Update Sparks / Embers ----
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const s = sparks[i];
+          s.age += dt;
+          if (s.age >= s.life || s.y < -40 || s.x < -60 || s.x > W + 60) {
+            sparks.splice(i, 1);
+            continue;
+          }
+          s.px = s.x;
+          s.py = s.y;
+
+          const c = curlField(s.x * 0.015, s.y * 0.015, simTime * 1.5);
+          s.vx += (c.vx * 165 * scaleUnit + breeze * 1.4) * dt;
+          s.vy += (c.vy * 80 - (92 + vortex.strength * 280)) * scaleUnit * dt;
+
+          // Pull sparks gently toward touching finger
+          if (primaryTouch) {
+            const dx = primaryTouch.x - s.x;
+            const dy = primaryTouch.y - s.y;
+            const dist = Math.hypot(dx, dy) + 1;
+            if (dist < Math.max(W, H) * 0.42) {
+              const inf = (1 - dist / (Math.max(W, H) * 0.42));
+              s.vx += (dx / dist) * 420 * inf * dt;
+              s.vy += (dy / dist) * 320 * inf * dt;
+            }
+          }
+
+          // Spiral sparks upward around the giant vortex
+          if (vortex.strength > 0.05) {
+            const vs = vortex.strength;
+            const hf = Math.max(0, Math.min(1, (baseY - s.y) / (H * 0.9)));
+            const targetR = (28 + Math.pow(hf, 1.05) * 165) * scaleUnit;
+            const angle = s.helixAngle + vortex.phase * 1.15 + hf * 8.5 * vortex.spinDir;
+            const tx = vortex.x + Math.cos(angle) * targetR;
+            s.vx += (tx - s.x) * 8.5 * vs * dt;
+            s.vy -= 420 * vs * scaleUnit * dt;
+            s.helixAngle += dt * 7.5 * vortex.spinDir;
+          }
+
+          s.vx *= Math.pow(0.45, dt);
+          s.vy *= Math.pow(0.75, dt);
+          s.x += s.vx * dt;
+          s.y += s.vy * dt;
+        }
+
+        // ---- Update Smoke ----
+        for (let i = smokes.length - 1; i >= 0; i--) {
+          const sm = smokes[i];
+          sm.age += dt;
+          if (sm.age >= sm.life) {
+            smokes.splice(i, 1);
+            continue;
+          }
+          const c = curlField(sm.x * 0.008, sm.y * 0.008, simTime * 0.45);
+          sm.vx += (c.vx * 26 * scaleUnit + breeze * 0.8) * dt;
+          sm.vy -= 18 * scaleUnit * dt;
+          sm.x += sm.vx * dt;
+          sm.y += sm.vy * dt;
+          sm.radius += sm.grow * dt;
+        }
+      }
+
+      function render() {
+        // 1. Pre-rendered stone fireplace alcove
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.drawImage(backdropCanvas, 0, 0);
+
+        // Dynamic firelight flicker value
+        const flicker = 0.78
+          + Math.sin(simTime * 6.7) * 0.09
+          + Math.sin(simTime * 13.3 + 1.2) * 0.06
+          + Math.sin(simTime * 23.1) * 0.04;
+        const glowBoost = 1 + vortex.strength * 0.95 + (primaryTouch ? 0.25 : 0);
+
+        // 2. Dynamic warm firelight washing across the brick walls & hearth floor
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const wallGlowR = Math.max(W, H) * (0.58 + vortex.strength * 0.26) * (0.94 + flicker * 0.08);
+        ctx.globalAlpha = Math.min(1, (0.55 + flicker * 0.16) * (0.85 + vortex.strength * 0.55));
+        ctx.drawImage(
+          sprites.glow,
+          centerX - wallGlowR,
+          baseY - wallGlowR * 1.15 - vortex.strength * H * 0.18,
+          wallGlowR * 2,
+          wallGlowR * 2
+        );
+
+        // Extra upward illumination column during giant vortex
+        if (vortex.strength > 0.05) {
+          const vgR = fireWidth * (1.25 + vortex.strength * 0.6);
+          ctx.globalAlpha = vortex.strength * 0.42;
+          ctx.drawImage(sprites.glow, vortex.x - vgR, H * 0.08, vgR * 2, H * 0.9);
+        }
+
+        // Subtle warm glow around touching fingertip
+        for (const p of pointers.values()) {
+          const pr = 115 * scaleUnit * (0.85 + flicker * 0.2);
+          ctx.globalAlpha = 0.38 * p.heat;
+          ctx.drawImage(sprites.glow, p.x - pr, p.y - pr, pr * 2, pr * 2);
+        }
+        ctx.restore();
+
+        // 3. Soft Smoke Plume (behind upper flames)
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        for (let i = 0; i < smokes.length; i++) {
+          const sm = smokes[i];
+          const t = sm.age / sm.life;
+          const a = Math.sin(t * Math.PI) * sm.alpha * (1 - t * 0.5);
+          if (a <= 0.005) continue;
+          ctx.globalAlpha = a;
+          ctx.drawImage(sprites.smoke, sm.x - sm.radius, sm.y - sm.radius, sm.radius * 2, sm.radius * 2);
+        }
+        ctx.restore();
+
+        // 4. Glowing Charcoal Bed on the Hearth Floor
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < coalBed.length; i++) {
+          const c = coalBed[i];
+          const pulse = 0.55 + 0.45 * Math.sin(simTime * c.speed + c.phase);
+          const power = c.intensity * pulse * glowBoost;
+          ctx.globalAlpha = Math.min(0.9, power * 0.52);
+          ctx.drawImage(sprites.ember, c.x - c.rx * 2.2, c.y - c.ry * 2.4, c.rx * 4.4, c.ry * 4.8);
+          ctx.fillStyle = `rgba(255, ${Math.round(92 + power * 105)}, ${Math.round(16 + power * 42)}, ${Math.min(0.9, power * 0.68).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.ellipse(c.x, c.y, c.rx, c.ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // 5. Charred Wood Logs (base texture)
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.drawImage(logCanvas, 0, 0);
+
+        // 6. Animated Glowing Ember Cracks inside the Logs
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const emberPulse = (0.68 + 0.32 * Math.sin(simTime * 2.4)) * Math.min(1.45, glowBoost);
+        ctx.globalAlpha = Math.min(1, 0.72 * emberPulse);
+        ctx.drawImage(emberMaskCanvas, 0, 0);
+
+        for (let i = 0; i < emberCracks.length; i++) {
+          const ec = emberCracks[i];
+          const p = (0.45 + 0.55 * Math.sin(simTime * ec.speed + ec.phase)) * ec.heat * glowBoost;
+          if (p < 0.22) continue;
+          ctx.globalAlpha = Math.min(0.55, p * 0.32);
+          ctx.drawImage(sprites.ember, ec.x - ec.r, ec.y - ec.r, ec.r * 2, ec.r * 2);
+        }
+        ctx.restore();
+
+        // 7. Realistic Curling Flame Particles (Additive Blackbody Glow)
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        for (let i = 0; i < flames.length; i++) {
+          const f = flames[i];
+          const t = f._t ?? (f.age / f.life);
+          const invT = 1 - t;
+
+          // Fade in quickly, taper gracefully out to zero
+          const alpha = Math.min(1, t * 7.5) * Math.pow(invT, 1.38);
+          if (alpha <= 0.01) continue;
+
+          // Temperature cools from white-gold core -> rich golden-orange -> crimson tip
+          const temp = f.heat * (1 - t * 0.96);
+          const sprite = temp > 0.62 ? sprites.core : temp > 0.31 ? sprites.gold : sprites.red;
+
+          // Flame tapers as it rises & cools
+          const r = f.radius * (0.48 + invT * 0.62) * (1 + vortex.strength * 0.14);
+          const stretchY = r * (f.stretch + (vortex.strength * 0.45) + t * 0.28);
+
+          // Align slightly with velocity vector so flame tongues lean & curl realistically
+          const angle = Math.atan2(f.vy, f.vx) + Math.PI * 0.5;
+
+          ctx.globalAlpha = Math.min(0.92, alpha * (temp > 0.62 ? 0.52 : 0.48));
+          if (Math.abs(angle) > 0.04) {
+            ctx.translate(f.x, f.y);
+            ctx.rotate(angle * 0.65);
+            ctx.drawImage(sprite, -r, -stretchY, r * 2, stretchY * 2);
+            ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+          } else {
+            ctx.drawImage(sprite, f.x - r, f.y - stretchY, r * 2, stretchY * 2);
+          }
+        }
+
+        // 8. Dramatic Spinning Helical Vortex Ribbons during Fire Tornado
+        if (vortex.strength > 0.08) {
+          const vs = vortex.strength;
+          const strands = 3;
+          const steps = 26;
+          for (let s = 0; s < strands; s++) {
+            const baseAngle = vortex.phase * 1.1 + (s * Math.PI * 2) / strands;
+            ctx.beginPath();
+            for (let k = 0; k <= steps; k++) {
+              const u = k / steps;
+              const y = baseY - 24 * scaleUnit - u * (H * 0.84);
+              const funnelR = (16 + Math.pow(u, 1.08) * 145) * scaleUnit * (0.72 + s * 0.14);
+              const swayX = Math.sin(simTime * 4.2 + u * 5.2) * (18 + u * 34) * scaleUnit;
+              const x = vortex.x + swayX + Math.cos(baseAngle + u * 7.6 * vortex.spinDir) * funnelR;
+              if (k === 0) ctx.moveTo(x, y);
+              else ctx.lineTo(x, y);
+            }
+            ctx.strokeStyle = s === 0
+              ? `rgba(255, 224, 128, ${(vs * 0.24).toFixed(3)})`
+              : `rgba(255, 118, 22, ${(vs * 0.22).toFixed(3)})`;
+            ctx.lineWidth = (18 - s * 4) * scaleUnit * vs;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+          }
+        }
+
+        // 9. Rising Glowing Sparks (velocity-aligned incandescent streaks)
+        for (let i = 0; i < sparks.length; i++) {
+          const s = sparks[i];
+          const t = s.age / s.life;
+          const twinkle = 0.62 + 0.38 * Math.sin(simTime * s.twinkleSpeed + s.twinklePhase);
+          const a = Math.pow(1 - t, 1.25) * twinkle;
+          if (a <= 0.03) continue;
+
+          // Soft amber halo
+          const hr = s.size * (s.bright ? 4.4 : 3.2);
+          ctx.globalAlpha = a * 0.55;
+          ctx.drawImage(sprites.spark, s.x - hr, s.y - hr, hr * 2, hr * 2);
+
+          // Hot streak line connecting previous position to current position
+          ctx.strokeStyle = s.bright
+            ? `rgba(255, 244, 198, ${(a * 0.96).toFixed(3)})`
+            : `rgba(255, 186, 82, ${(a * 0.88).toFixed(3)})`;
+          ctx.lineWidth = s.size * (s.bright ? 1.1 : 0.88);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(s.px - (s.x - s.px) * 0.65, s.py - (s.y - s.py) * 0.65);
+          ctx.lineTo(s.x, s.y);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+
+        // 10. Foreground Wrought-Iron Hearth Grate
+        drawIronGrate(flicker);
+
+        // 11. Subtle Warm Vignette for Cinematic Depth
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        const vig = ctx.createRadialGradient(centerX, H * 0.52, Math.min(W, H) * 0.38, centerX, H * 0.5, Math.max(W, H) * 0.78);
+        vig.addColorStop(0, 'rgba(0,0,0,0)');
+        vig.addColorStop(1, 'rgba(0,0,0,0.46)');
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
+
+      function loop(now) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastFrame) * 0.001));
+        lastFrame = now;
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      // Initialize & boot
+      initSprites();
+      resize();
+      window.addEventListener('resize', resize, { passive: true });
+
+      // Pre-seed living flames so the fire is already roaring on frame 1
+      for (let i = 0; i < 160; i++) {
+        spawnFlame();
+        const f = flames[flames.length - 1];
+        f.age = Math.random() * f.life * 0.72;
+        f.y -= f.age * 135 * scaleUnit;
+        f._t = f.age / f.life;
+      }
+      for (let i = 0; i < 28; i++) {
+        spawnSpark(
+          centerX + (Math.random() - 0.5) * fireWidth * 0.65,
+          baseY - Math.random() * H * 0.52,
+          (Math.random() - 0.5) * 40 * scaleUnit,
+          -(80 + Math.random() * 140) * scaleUnit,
+          Math.random() < 0.25
+        );
+      }
+
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
